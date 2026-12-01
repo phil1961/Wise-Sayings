@@ -3,7 +3,7 @@
 For an AI agent opening a session in this folder. `D:\Projects\PROMPT.md` sent you here; its
 rules (scope, secrets, live services, git, ports, comms) apply and are not repeated. This file
 is an index: it says what the project is, what must not be broken, and which document answers
-which question. Verified 2026-11-30 against commit `5699b97`. Cold-reader test: run 2026-11-30 (six tasks; the
+which question. Verified 2026-11-30 against commit `c001bb0`. Cold-reader test: run 2026-11-30 (six tasks; the
 gaps it found are fixed here and in `README.md`).
 
 ## Identity card
@@ -166,7 +166,7 @@ Looked off:
 
 ## Drift check
 
-`git log --oneline 5699b97..HEAD -- compendium sayings.py tools tests tags.txt axes.txt sayings.db`
+`git log --oneline c001bb0..HEAD -- compendium sayings.py tools tests tags.txt axes.txt sayings.db`
 
 No output: the code and data are as this file describes. Output: read those commits, then
 correct the identity card (counts, schema version, tests) and any row above they make false.
