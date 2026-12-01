@@ -30,8 +30,8 @@ folder you run the command from. A path you give yourself (`--out`,
 
 ### AI calls go through claude_watcher
 
-The only features that call Claude are `consult --smart` and the sphere's
-meaning scores. They go through **claude_watcher**
+The only features that call Claude are `consult --smart`, the sphere's
+meaning scores and the meaning-axis ratings. They go through **claude_watcher**
 (`D:\Projects\claude_watcher`), Phil's HTTP service that runs headless Claude
 Code under his subscription, so calls aren't billed per token. The client is
 `compendium/watcher.py`, which uses only the standard library. It needs one setting,
@@ -94,6 +94,11 @@ python sayings.py consult "A much bigger competitor wants to buy us and threaten
 # Lay sayings out on a sphere and open it in the browser
 python sayings.py sphere run --n 15 --open
 ```
+
+There is no command that edits a saying once it is in. `set-status` changes
+its status only. Changing a saying's text or lens also drops its cached meaning
+scores and axis ratings (they are keyed by a fingerprint of those two fields),
+which cost watcher calls to redo.
 
 ## Commands
 
@@ -308,6 +313,8 @@ python sayings.py consult "your situation" --sphere --axes --open
 ```
 
 `axes.txt` names up to 6 axes, one per line: `key: Thesis | Antithesis | what it is about`.
+A seventh is refused: the poles are the icosahedron's six corner pairs, and
+there is no seventh equally spaced line through the centre that suits the lattice.
 Each axis is a rod through the globe's centre whose ends stand out about 20% of
 the radius above the surface (about two inches on a 20-inch globe), with the thesis at one end and the
 antithesis at the opposite end. The rods are exactly equally spaced:

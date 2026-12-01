@@ -3,7 +3,8 @@
 For an AI agent opening a session in this folder. `D:\Projects\PROMPT.md` sent you here; its
 rules (scope, secrets, live services, git, ports, comms) apply and are not repeated. This file
 is an index: it says what the project is, what must not be broken, and which document answers
-which question. Verified 2026-11-30 against commit `5699b97`. Cold-reader test: not run.
+which question. Verified 2026-11-30 against commit `5699b97`. Cold-reader test: run 2026-11-30 (six tasks; the
+gaps it found are fixed here and in `README.md`).
 
 ## Identity card
 
@@ -33,7 +34,7 @@ which question. Verified 2026-11-30 against commit `5699b97`. Cold-reader test: 
    afterwards. That is a real change (a saved run, new scores), not noise: tell Phil, and do
    not `git checkout` it away without asking. `search`, `show`, `stats`, `tags`, `consult`
    (without `--sphere`), `sphere list`, `sphere render`, `export` and `dedupe` only read it
-("Verified, and not" says which of these were checked by hash).
+   ("Verified, and not" says which of these were checked by hash).
    To experiment, work on a copy: `--db <copy>`.
 3. **Calls spend Phil's shared daily watcher allowance** (200 a day for all apps, one at a
    time). A cached pair or rating is free; a new or edited saying, an edited axis, or a
@@ -41,22 +42,30 @@ which question. Verified 2026-11-30 against commit `5699b97`. Cold-reader test: 
    would leave other apps fewer than 50. Do not pass `--yes` without Phil's word, and tell him
    how many calls a piece of work spent. `SAYINGS_TRANSPORT=api` (billed per token) is not
    used unless he says so.
-4. **Editing a saying's text or lens changes its fingerprint**, which drops its cached pairs
-   (150 of them) and its 6 axis ratings. Editing a line of `axes.txt` re-rates that axis for
-   every saying. Say what a change will cost before making it.
-5. **No fabrication.** A saying is imported only with `documented_in` naming where it is
+4. **Editing a saying's text or lens changes its fingerprint** (`fingerprint()` in
+   `compendium/meaning.py`: text and lens, nothing else), which drops its cached pairs (150 of
+   them) and its 6 axis ratings: 3 calls to redo for one saying. Variants, attribution,
+   `documented_in`, tags and impact are not in the fingerprint and cost nothing to change.
+   Editing a line of `axes.txt` re-rates that axis for every saying. Say what a change will
+   cost before making it ("What a change costs" below).
+5. **There is no command that edits a saying.** `import` and `add` only add (and refuse an
+   exact duplicate); `set-status` changes status only. Correcting an existing saying means
+   either a direct `UPDATE` on `sayings.db` or a new edit command, and deleting and re-adding
+   would change its id and break its counter links. Which route is Phil's decision: ask, and
+   do not write to the database by hand without his word.
+6. **No fabrication.** A saying is imported only with `documented_in` naming where it is
    recorded, and attribution confidence is tracked apart from existence (README, "The
    no-fabrication rule"). Never add a saying from memory without a source Phil can check, and
    never relax `compendium/records.py`'s validation to get a batch in.
-6. **`.env` holds `WATCHER_TOKEN`.** Git-ignored. Do not read, print or commit it; ask Phil
+7. **`.env` holds `WATCHER_TOKEN`.** Git-ignored. Do not read, print or commit it; ask Phil
    whether a setting is present.
-7. **Tests must never reach the real watcher.** `tests/test_compendium.py` points the client
+8. **Tests must never reach the real watcher.** `tests/test_compendium.py` points the client
    at an env file that does not exist and mocks the network; keep that when adding tests.
-8. **Publishing touches a folder shared with other projects' demos.** Copy only this
+9. **Publishing touches a folder shared with other projects' demos.** Copy only this
    project's files, as `sayings-<file>`, then run `python tools/build_demos_index.py`. Never
    change or remove a file there that does not start with `sayings-`. `/demos/move` in that
    folder is another project.
-9. **`compendium/vendor/three-r128.min.js` and the lattice numbering in
+10. **`compendium/vendor/three-r128.min.js` and the lattice numbering in
    `compendium/geodesic.py` come from Network Meaning** (`D:\Projects\network-meaning`, read
    only). Do not edit the vendored file. Saved runs store lattice vertex numbers, so
    renumbering the lattice makes old runs draw wrongly.
@@ -78,20 +87,38 @@ which question. Verified 2026-11-30 against commit `5699b97`. Cold-reader test: 
 | Why the tool is shaped this way; forms, fields, the workflow | `docs/design-spec.md` |
 | Tables and migrations; how `tags.txt` is synced in | `compendium/db.py` (`MIGRATIONS`); README "Database schema versions" |
 | How consult ranks (tag weights, aliases, impact) | `compendium/consult.py`; README "How consult works". The tuning knob is aliases in `tags.txt` |
+| Why a situation's word did not match a tag | `_stem()` in `compendium/consult.py`: it strips a suffix only when at least four letters remain, so "negotiating" reaches "negotiate" but "lying" does not reach "lie". Add the missing word as an alias in `tags.txt` (re-read on every command) and check with a plain `consult`, which is offline and writes nothing |
 | `--smart` matching, a custom matcher | `compendium/llm_matcher.py`; `SAYINGS_MATCHER=module:function` |
 | The watcher client: settings, retries, the daily limit, `/usage` | `compendium/watcher.py`; then `D:\Projects\claude_watcher\README.md` for the service |
 | The layout: forces, restarts, triangulation, snapping, the situation in the centre | `compendium/sphere.py`; `docs/sphere-layout-spec.md` |
 | Meaning scores, the cache, the words fallback, the comparison report | `compendium/meaning.py` (`SCORERS`, 100 pairs a call) |
-| Meaning axes: the file, pole directions, ratings | `compendium/axes.py` (25 sayings a call, at most 6 axes), `axes.txt` |
+| Meaning axes: the file, pole directions, ratings | `compendium/axes.py` (25 sayings a call), `axes.txt`. A seventh axis is refused when the file is loaded (`MAX_AXES`, `load()`): the poles are the icosahedron's six corner pairs, so more would need a new pole layout, not a bigger number |
 | The geodesic lattice (1,002 points) | `compendium/geodesic.py` |
 | The page: globe, controls panel, presets, keys, hover popups, Pages menu | `compendium/sphere_template.html` (one file: HTML, CSS and script); filled in by `compendium/render.py` |
+| What a page opens with (opacity, which rows are on) | The defaults of the `look` object in `compendium/sphere_template.html` (search `lastSeeThrough`) and the Default preset beside the other presets. README "Defaults" and its "Presets" line both repeat the figures: change all together |
 | The index page and the Pages-menu list | `compendium/pages.py` (local `export\`), `tools/build_demos_index.py` (published) |
 | Markdown review round-trip | `compendium/review.py`; `review.md` is the last export, tracked |
 | Full export and stats | `compendium/report.py` |
 | The seed batches the collection came from | `seed/*.json` (five files) |
 | Saved runs and what they sampled | `python sayings.py sphere list` (7 runs as of 2026-11-30) |
-| Publishing pages | README "Published pages"; rule 8 above |
+| Publishing pages | README "Published pages"; rule 9 above |
 | Working with other agents | `D:\Projects\agent-comms\COMMS.md` |
+
+## What a change costs
+
+Watcher calls, worked out from the constants in the code (100 pairs a call in
+`compendium/meaning.py`, 25 sayings a call in `compendium/axes.py`). Each count is rounded up.
+
+| Change | Calls |
+|---|---|
+| Edit one saying's text or lens (n sayings in all) | (n - 1) / 100 for its pairs, plus 1 for its axes: 3 at 151 |
+| Add k sayings to n | (k x n + k(k - 1) / 2) / 100 for pairs, plus k / 25 for axes. 30 added to 151: 4,965 pairs, 50 calls, plus 2 |
+| Edit or add one axis | n / 25: 7 at 151 |
+| A different `SAYINGS_MODEL` | Everything again: the cache is keyed by model |
+
+`sphere score --all` and `sphere rate-axes --all` bring the caches up to date and score only
+what is missing. Anything over 10 calls needs `--yes` (Phil's word, rule 3) and room in the
+day's allowance, so a large import is scored in stages.
 
 ## How to work here
 
@@ -127,7 +154,8 @@ the viewer's controls and presets, the per-run quality figures, and that 114 cal
 pair cache.
 
 Not checked: the contents of `.env`; that the watcher currently accepts this project's token;
-the write commands in rule 2 (listed from `compendium/cli.py`, not run); `search`, `show`,
+the write commands in rule 2 (listed from `compendium/cli.py`, not run); the call counts in
+"What a change costs" (arithmetic from the constants, not measured); `search`, `show`,
 `tags`, plain `consult` and `dedupe` leaving the database unchanged (expected, not hashed).
 
 Looked off:
