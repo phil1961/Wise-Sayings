@@ -12,7 +12,7 @@ gaps it found are fixed here and in `README.md`).
 |---|---|
 | What it is | An offline compendium of documented sayings (apophthegms, aphorisms, maxims, proverbs, epigrams) used as a decision aid: describe a situation, get the most relevant sayings, what each makes you see, and the ones that pull against each other. It also lays sayings out on a sphere, by tags or by meaning, as a self-contained HTML page |
 | Stack | Python standard library only (3.9+; run here on the system Python 3.13), one SQLite database. No packages, no server, no port |
-| Front door | Command line only: `python sayings.py ...` (`compendium/cli.py`, 13 commands; `sphere` and `review` have subcommands) |
+| Front door | Command line only: `python sayings.py ...` (`compendium/cli.py`, 14 commands; `sphere` and `review` have subcommands) |
 | AI calls | Through `claude_watcher` (`compendium/watcher.py`, caller `wise-sayings`): `consult --smart`, the sphere's meaning scores, the axis ratings. Everything else is offline |
 | Repository | `https://github.com/phil1961/Wise-Sayings` (private), branch `master`, used through git only (so no File Version headers) |
 | Database | `sayings.db`, **committed**. Schema version 5 (`PRAGMA user_version`); migrations run on every command |
@@ -20,7 +20,7 @@ gaps it found are fixed here and in `README.md`).
 | Paid-for cache | In `sayings.db`: 11,325 pair scores (every pair of the 151, model `claude-opus-5-5`) and 906 axis ratings (151 x 6) |
 | Generated pages | `export\` (git-ignored): `sphere-<run>.html`, `compare-<id>.html` and `.md`, a local index and page list |
 | Published pages | `https://www.toughguycomputing.com/demos/sayings-index.html`. Files are copies in `D:\AWS3\websites\toughguycomputing_net\www\demos`, named `sayings-<file>`. Static, no IIS application or pool of its own |
-| Tests | `python -m unittest discover tests`: 60 tests (3 skipped unless the `anthropic` package is installed), about 20 seconds, offline, on a temporary database |
+| Tests | `python -m unittest discover tests`: 68 tests (3 skipped unless the `anthropic` package is installed), about 20 seconds, offline, on a temporary database |
 | Comms name | None registered |
 
 ## What must not be broken
@@ -29,7 +29,7 @@ gaps it found are fixed here and in `README.md`).
    overwrite it. The full pair cache alone was 114 calls, over half of one day's shared
    allowance. Look at it read-only (`file:sayings.db?mode=ro`).
 2. **Some commands write to that committed file.** `sphere run`, `sphere compare`, `sphere
-   score`, `sphere rate-axes`, `consult --sphere`, `import`, `add`, `set-status`, `settings
+   score`, `sphere rate-axes`, `consult --sphere`, `import`, `add`, `edit`, `set-status`, `settings
    KEY VALUE` and `review apply` change `sayings.db`, so `git status` shows it modified
    afterwards. That is a real change (a saved run, new scores), not noise: tell Phil, and do
    not `git checkout` it away without asking. `search`, `show`, `stats`, `tags`, `consult`
@@ -48,11 +48,11 @@ gaps it found are fixed here and in `README.md`).
    `documented_in`, tags and impact are not in the fingerprint and cost nothing to change.
    Editing a line of `axes.txt` re-rates that axis for every saying. Say what a change will
    cost before making it ("What a change costs" below).
-5. **There is no command that edits a saying.** `import` and `add` only add (and refuse an
-   exact duplicate); `set-status` changes status only. Correcting an existing saying means
-   either a direct `UPDATE` on `sayings.db` or a new edit command, and deleting and re-adding
-   would change its id and break its counter links. Which route is Phil's decision: ask, and
-   do not write to the database by hand without his word.
+5. **Correct a saying with `edit`, never by hand.** `python sayings.py edit ID --field ...`
+   keeps the id, status and counter links and validates as an import does. A change to text
+   or lens prints its cost and is made only with `--yes`: that `--yes` is Phil's word, like
+   the one in rule 3. Do not `UPDATE` the database directly, and do not delete and re-add a
+   saying (its id changes and its counter links and saved runs break).
 6. **No fabrication.** A saying is imported only with `documented_in` naming where it is
    recorded, and attribution confidence is tracked apart from existence (README, "The
    no-fabrication rule"). Never add a saying from memory without a source Phil can check, and
@@ -82,8 +82,9 @@ gaps it found are fixed here and in `README.md`).
 
 | Question | Look in |
 |---|---|
-| A command's arguments | `python sayings.py <command> -h`; definitions in `compendium/cli.py` from line 476 (`main()` at 601) |
+| A command's arguments | `python sayings.py <command> -h`; definitions in `build_parser()` in `compendium/cli.py` |
 | What a valid saying is; import, search, dedupe, status | `compendium/records.py`; README "Import format" |
+| Correcting a saying | README "Correcting a saying"; `plan_edit()` and `apply_edit()` in `compendium/records.py`, `cmd_edit()` in `compendium/cli.py` |
 | Why the tool is shaped this way; forms, fields, the workflow | `docs/design-spec.md` |
 | Tables and migrations; how `tags.txt` is synced in | `compendium/db.py` (`MIGRATIONS`); README "Database schema versions" |
 | How consult ranks (tag weights, aliases, impact) | `compendium/consult.py`; README "How consult works". The tuning knob is aliases in `tags.txt` |
@@ -123,7 +124,7 @@ day's allowance, so a large import is scored in stages.
 ## How to work here
 
 - **Check a change:** `python -m unittest discover tests`. One test file,
-  `tests/test_compendium.py`; it prints layout chatter, so read the last lines (`Ran 60
+  `tests/test_compendium.py`; it prints layout chatter, so read the last lines (`Ran 68
   tests`, `OK`).
 - **Page changes** are made in `compendium/sphere_template.html`, then a page is redrawn from
   a saved run with `python sayings.py sphere render <run> --open`. That reads the run and

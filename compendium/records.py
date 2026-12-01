@@ -105,6 +105,62 @@ def set_status(conn, ids, status, note=None):
     return missing
 
 
+EDITABLE = ("text", "variants", "form", "attribution", "attribution_confidence", "documented_in",
+            "lens", "impact_score", "impact_rationale", "subject_tags", "situation_tags")
+
+
+def plan_edit(conn, sid, changes):
+    """Work out an edit of saying `sid` without writing anything.
+
+    `changes` maps field names from EDITABLE to new values. The result goes through the same
+    validation as an import, so an edit can't produce a record an import would refuse.
+    Returns (before, after, changed_fields, errors); before is None if there is no such saying.
+    """
+    before = get(conn, sid)
+    if before is None:
+        return None, None, [], [f"no saying #{sid}"]
+    unknown = sorted(set(changes) - set(EDITABLE))
+    if unknown:
+        return before, None, [], [f"not editable: {', '.join(unknown)}"]
+    raw = {k: before[k] for k in EDITABLE + ("status",)}
+    raw.update(changes)
+    after, errors = validate(raw, conn)
+    after["counter_sayings"] = before["counter_sayings"]
+    for kind in ("subject", "situation"):
+        after[f"{kind}_tags"] = sorted(set(after[f"{kind}_tags"]))
+    if after["text"] and conn.execute("SELECT 1 FROM sayings WHERE lower(text)=lower(?) AND id != ?",
+                                      (after["text"], sid)).fetchone():
+        errors.append("another saying already has exactly this text")
+    changed = [k for k in EDITABLE if before[k] != after[k]]
+    return before, after, changed, errors
+
+
+def apply_edit(conn, sid, after):
+    """Write a record that plan_edit returned without errors. The id, status and counter links stay."""
+    try:
+        conn.execute(
+            """UPDATE sayings SET text=?, variants=?, form=?, attribution=?, attribution_confidence=?,
+                   documented_in=?, lens=?, impact_score=?, impact_rationale=? WHERE id=?""",
+            (after["text"], json.dumps(after["variants"], ensure_ascii=False), after["form"],
+             after["attribution"], after["attribution_confidence"], after["documented_in"],
+             after["lens"], after["impact_score"], after["impact_rationale"], sid))
+        conn.execute("DELETE FROM saying_tags WHERE saying_id=?", (sid,))
+        for kind in ("subject", "situation"):
+            for t in after[f"{kind}_tags"]:
+                conn.execute(
+                    "INSERT OR IGNORE INTO saying_tags (saying_id, tag_id) "
+                    "SELECT ?, id FROM tags WHERE kind=? AND name=?", (sid, kind, t))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def unlink_counters(conn, a, b):
+    a, b = sorted((a, b))
+    return conn.execute("DELETE FROM counter_pairs WHERE a_id=? AND b_id=?", (a, b)).rowcount
+
+
 def _insert(conn, rec):
     cur = conn.execute(
         """INSERT INTO sayings (text, variants, form, attribution, attribution_confidence,

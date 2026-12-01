@@ -108,6 +108,103 @@ class TestCountersAndDedupe(Base):
         self.assertEqual(len(res["duplicates"]), 1)
 
 
+class TestEdit(Base):
+    def setUp(self):
+        super().setUp()
+        records.import_records(self.conn, [
+            base(),
+            base(text="He who hesitates is lost.", counter_sayings=["Look before you leap."]),
+            base(text="Strike while the iron is hot."),
+        ])
+
+    def run_cli(self, *args):
+        from compendium import cli
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(["--db", str(self.dir / "t.db"), "edit", *args])
+        return code, out.getvalue()
+
+    def cache(self, sid=1):
+        """Give saying `sid` one cached pair score and one axis rating under its current fingerprint."""
+        from compendium import meaning
+        fp = meaning.fingerprint(records.get(self.conn, sid))
+        self.conn.execute("INSERT INTO relatedness_cache (scorer, model, a_id, b_id, a_hash, b_hash, score) "
+                          "VALUES ('claude', 'm', ?, 3, ?, 'x', 0.5)", (sid, fp))
+        self.conn.execute("INSERT INTO axis_scores (axis_key, axis_hash, saying_id, saying_hash, model, score) "
+                          "VALUES ('bold', 'h', ?, ?, 'm', 1)", (sid, fp))
+        self.conn.commit()
+
+    def test_edit_keeps_id_status_tags_and_counters(self):
+        code, out = self.run_cli("1", "--documented-in", "John Heywood, Proverbs (1546)", "--impact", "7")
+        self.assertEqual(code, 0, out)
+        s = records.get(self.conn, 1)
+        self.assertEqual((s["documented_in"], s["impact_score"]), ("John Heywood, Proverbs (1546)", 7))
+        self.assertEqual((s["text"], s["status"], s["subject_tags"], s["situation_tags"], s["counter_sayings"]),
+                         ("Look before you leap.", records.default_status(self.conn), ["prudence"], ["hasty_decision"], [2]))
+
+    def test_text_change_with_cached_scores_needs_yes(self):
+        self.cache()
+        code, out = self.run_cli("1", "--text", "Look before you leap!")
+        self.assertEqual(code, 1)
+        self.assertIn("1 cached pair score(s) and 1 axis rating(s)", out)
+        self.assertIn("Nothing was changed", out)
+        self.assertEqual(records.get(self.conn, 1)["text"], "Look before you leap.")
+        code, out = self.run_cli("1", "--text", "Look before you leap!", "--yes")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(records.get(self.conn, 1)["text"], "Look before you leap!")
+
+    def test_text_change_without_cached_scores_is_free(self):
+        code, out = self.run_cli("1", "--lens", "Check where you will land.")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(records.get(self.conn, 1)["lens"], "Check where you will land.")
+
+    def test_fields_outside_the_fingerprint_do_not_ask(self):
+        self.cache()
+        code, out = self.run_cli("1", "--variant", "Look ere ye leap.", "--subject", "risk", "--subject", "prudence")
+        self.assertEqual(code, 0, out)
+        s = records.get(self.conn, 1)
+        self.assertEqual((s["variants"], s["subject_tags"]), (["Look ere ye leap."], ["prudence", "risk"]))
+        self.assertNotIn("strands", out)
+
+    def test_edit_is_validated_like_an_import(self):
+        was = records.get(self.conn, 1)
+        for args, message in (
+                (("1", "--text", "He who hesitates is lost."), "already has exactly this text"),
+                (("1", "--documented-in", "  "), "missing documented_in"),
+                (("1", "--confidence", "verified"), "attribution required"),
+                (("1", "--situation", "no_such_tag"), "not in the vocabulary"),
+                (("1", "--add-counter", "99"), "not found"),
+                (("1", "--add-counter", "1"), "its own counter")):
+            code, out = self.run_cli(*args)
+            self.assertEqual(code, 1, args)
+            self.assertIn(message, out)
+        self.assertEqual(records.get(self.conn, 1), was)
+
+    def test_attribution_can_be_set_and_cleared(self):
+        code, out = self.run_cli("1", "--by", "John Heywood", "--confidence", "verified")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(records.get(self.conn, 1)["attribution"], "John Heywood")
+        code, out = self.run_cli("1", "--by", "", "--confidence", "anonymous")
+        self.assertEqual(code, 0, out)
+        self.assertIsNone(records.get(self.conn, 1)["attribution"])
+
+    def test_counters_can_be_linked_and_unlinked(self):
+        code, out = self.run_cli("1", "--add-counter", "#3", "--remove-counter", "He who hesitates is lost.")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(records.counters_of(self.conn, 1), [3])
+        self.assertEqual(records.counters_of(self.conn, 2), [])
+
+    def test_no_change_and_no_such_saying(self):
+        code, out = self.run_cli("1", "--impact", "6")
+        self.assertEqual(code, 0)
+        self.assertIn("nothing to change", out)
+        code, out = self.run_cli("99", "--impact", "6")
+        self.assertEqual(code, 1)
+        self.assertIn("No saying #99", out)
+
+
 class TestReview(Base):
     def test_export_then_apply(self):
         records.import_records(self.conn, [base(), base(text="He who hesitates is lost.")])

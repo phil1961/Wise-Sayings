@@ -55,6 +55,96 @@ def cmd_add(conn, a):
     return _import(conn, [raw])
 
 
+def _edit_cost(conn, sid, before):
+    """What changing this saying's text or lens strands: (cached pair scores, axis ratings, watcher calls to redo)."""
+    import math
+    from . import meaning
+    fp = meaning.fingerprint(before)
+    pairs = conn.execute(
+        "SELECT COUNT(*) FROM relatedness_cache WHERE (a_id=? AND a_hash=?) OR (b_id=? AND b_hash=?)",
+        (sid, fp, sid, fp)).fetchone()[0]
+    ratings = conn.execute("SELECT COUNT(*) FROM axis_scores WHERE saying_id=? AND saying_hash=?",
+                           (sid, fp)).fetchone()[0]
+    calls = math.ceil(pairs / meaning.PAIRS_PER_REQUEST) + (1 if ratings else 0)
+    return pairs, ratings, calls
+
+
+def _show_value(v):
+    if isinstance(v, list):
+        return ", ".join(map(str, v)) or "(none)"
+    return "(none)" if v is None else str(v)
+
+
+def cmd_edit(conn, a):
+    changes = {k: v for k, v in (
+        ("text", a.text), ("form", a.form), ("attribution", a.by), ("attribution_confidence", a.confidence),
+        ("documented_in", a.documented_in), ("lens", a.lens), ("impact_score", a.impact),
+        ("impact_rationale", a.rationale)) if v is not None}
+    for flag, off, field in ((a.variant, a.no_variants, "variants"), (a.subject, a.no_subjects, "subject_tags"),
+                             (a.situation, False, "situation_tags")):
+        if flag and off:
+            raise ValueError(f"{field}: give new values or the --no- option, not both")
+        if flag or off:
+            changes[field] = flag
+
+    before, after, changed, errors = records.plan_edit(conn, a.id, changes)
+    if before is None:
+        print(f"No saying #{a.id}.")
+        return 1
+    link, unlink = [], []
+    for refs, found in ((a.add_counter, link), (a.remove_counter, unlink)):
+        for ref in refs:
+            other = records._resolve_ref(conn, ref)
+            if other is None:
+                errors.append(f"counter saying {ref!r} not found")
+            elif other == a.id:
+                errors.append("a saying can't be its own counter")
+            else:
+                found.append(other)
+    current = set(before["counter_sayings"])
+    link = sorted(set(link) - current)
+    unlink = sorted(set(unlink) & current)
+    if errors:
+        print(f"#{a.id} was not changed:")
+        for e in errors:
+            print("  -", e)
+        return 1
+    if not changed and not link and not unlink:
+        print(f"#{a.id}: nothing to change; it already reads that way.")
+        return 0
+
+    print(f"#{a.id}:")
+    for k in changed:
+        print(f"  {k}\n    was: {_show_value(before[k])}\n    now: {_show_value(after[k])}")
+    for o in link:
+        print(f"  counter-saying added: #{o}")
+    for o in unlink:
+        print(f"  counter-saying removed: #{o}")
+
+    rescoring = [k for k in changed if k in ("text", "lens")]
+    if rescoring:
+        pairs, ratings, calls = _edit_cost(conn, a.id, before)
+        if pairs or ratings:
+            print(f"Changing the {' and '.join(rescoring)} strands {pairs} cached pair score(s) and {ratings} axis "
+                  f"rating(s): about {calls} watcher call(s) to score again (sphere score, sphere rate-axes).")
+            if not a.yes:
+                print("Nothing was changed. Add --yes to make the edit.")
+                return 1
+    records.apply_edit(conn, a.id, after)
+    for o in link:
+        records.link_counters(conn, a.id, o)
+    for o in unlink:
+        records.unlink_counters(conn, a.id, o)
+    conn.commit()
+    print("Saved.")
+    if "text" in changed:
+        for other, _, score in records.near_duplicates(conn, after["text"], exclude_id=a.id):
+            print(f"  ⚠ it now looks like a near-duplicate of #{other} (similarity {score})")
+    if changed:
+        print("Pages already written keep the old version until redrawn (sphere render RUN).")
+    return 0
+
+
 def cmd_set_status(conn, a):
     missing = records.set_status(conn, a.ids, a.status, a.note)
     done = [i for i in a.ids if i not in missing]
@@ -495,6 +585,29 @@ def build_parser():
     s.add_argument("--situation", action="append", default=[], help="situation tag (repeatable)")
     s.add_argument("--counter", action="append", default=[], help="counter saying id or exact text")
     s.set_defaults(func=cmd_add)
+
+    s = sub.add_parser("edit", help="correct a saying that is already in (give only what changes)",
+                       description="Correct one saying. Give only the fields that change; the id, status and "
+                                   "counter links stay. A change to the text or lens strands that saying's cached "
+                                   "Claude scores, so it is shown with its cost and made only with --yes.")
+    s.add_argument("id", type=int)
+    s.add_argument("--text")
+    s.add_argument("--lens")
+    s.add_argument("--form", choices=FORMS)
+    s.add_argument("--by", help='attribution ("" to clear it, for an anonymous saying)')
+    s.add_argument("--confidence", choices=CONFIDENCES)
+    s.add_argument("--documented-in")
+    s.add_argument("--impact", type=int)
+    s.add_argument("--rationale")
+    s.add_argument("--variant", action="append", default=[], help="replaces all variants (repeatable)")
+    s.add_argument("--no-variants", action="store_true", help="remove all variants")
+    s.add_argument("--subject", action="append", default=[], help="replaces all subject tags (repeatable)")
+    s.add_argument("--no-subjects", action="store_true", help="remove all subject tags")
+    s.add_argument("--situation", action="append", default=[], help="replaces all situation tags (repeatable)")
+    s.add_argument("--add-counter", action="append", default=[], help="link a counter saying (id or exact text)")
+    s.add_argument("--remove-counter", action="append", default=[], help="unlink a counter saying (id or exact text)")
+    s.add_argument("--yes", action="store_true", help="make an edit that strands cached Claude scores")
+    s.set_defaults(func=cmd_edit)
 
     s = sub.add_parser("review", help="export candidates for review, or apply decisions")
     s.add_argument("action", choices=("export", "apply"))

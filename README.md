@@ -95,10 +95,29 @@ python sayings.py consult "A much bigger competitor wants to buy us and threaten
 python sayings.py sphere run --n 15 --open
 ```
 
-There is no command that edits a saying once it is in. `set-status` changes
-its status only. Changing a saying's text or lens also drops its cached meaning
-scores and axis ratings (they are keyed by a fingerprint of those two fields),
-which cost watcher calls to redo.
+### Correcting a saying
+
+```
+python sayings.py edit 12 --documented-in "Joseph Addison, Cato (1713), Act IV"
+python sayings.py edit 12 --subject timing --subject risk     # replaces the subject tags
+python sayings.py edit 12 --add-counter 1 --remove-counter 40
+python sayings.py edit 12 --text "He who hesitates is lost."  # shows the cost, changes nothing
+python sayings.py edit 12 --text "He who hesitates is lost." --yes
+```
+
+Give only what changes. The saying keeps its id, status and counter links, and
+the result is checked exactly as an import is (a source is still required, tags
+must be in the vocabulary, no two sayings with the same text). `--variant`,
+`--subject` and `--situation` replace the whole list; `--no-variants` and
+`--no-subjects` empty it; `--by ""` clears the attribution.
+
+The cached meaning scores and axis ratings are keyed by a fingerprint of a
+saying's **text and lens**. Changing either strands that saying's scores (150
+pairs and 6 ratings in the full collection, about 3 watcher calls to redo), so
+`edit` shows the change and its cost and makes it only with `--yes`. Other
+fields cost nothing and are changed at once. The old scores stay in the cache
+until the saying is scored again, so changing the wording back before then
+loses nothing. Pages already written keep the old version until redrawn.
 
 ## Commands
 
@@ -106,6 +125,7 @@ which cost watcher calls to redo.
 |---|---|
 | `import FILE` | add a JSON or CSV batch (status from `default_status`) |
 | `add --text ... --form ... --confidence ... --documented-in ... --lens ... --impact N --rationale ... --situation TAG` | add one saying |
+| `edit ID [--text ...] [--lens ...] [--by ...] [--documented-in ...] [--subject TAG] [--add-counter ID] ... [--yes]` | correct one saying, keeping its id (`edit -h` lists every field) |
 | `set-status accepted\|candidate\|rejected ID... [--note TEXT]` | accept, un-accept, or reject sayings |
 | `settings [default_status [VALUE]]` | show or change settings |
 | `sphere run [--n N] [--ids 1,2,3] [--seed S] [--open]` | lay out sayings on a sphere, save the run, write `export/sphere-<run>.html` |
@@ -462,7 +482,7 @@ python -m unittest discover tests
 ```
 sayings.py            CLI entry point
 sayings.db            the collection, saved layouts and cached Claude scores (committed)
-compendium/           db (schema, migrations, vocab sync), records (validate/import/search/dedupe/status),
+compendium/           db (schema, migrations, vocab sync), records (validate/import/edit/search/dedupe/status),
                       review, consult, llm_matcher (--smart), report (export/stats),
                       sphere (layout, alignment), meaning (stage two scorers, comparison),
                       axes (meaning axes: file, directions, Claude ratings), watcher (claude_watcher client),
